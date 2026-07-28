@@ -1,0 +1,16 @@
+# Model ids and per-unit costs. No hardcoded model IDs in Python — read from here.
+claude:
+  story_model: claude-sonnet-5
+  scene_model: claude-sonnet-5
+
+gemini_image:
+  model: gemini-3-pro-image
+  cost_per_image_usd: 0.0
+
+veo:
+  fast:
+    model: veo-fast
+    cost_per_second_usd: 0.0
+  full:
+    model: veo-full
+    cost_per_second_usd: 0.0

@@ -1,0 +1,27 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# env / secrets
+.env
+*.env.local
+
+# generated media & run data
+data/
+*.mp4
+*.png
+*.jpg
+*.jpeg
+
+# node / web
+web/node_modules/
+web/dist/
+
+# editors / OS
+.DS_Store
+.vscode/
+.idea/

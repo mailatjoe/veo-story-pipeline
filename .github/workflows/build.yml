@@ -1,0 +1,38 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-app:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push app image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.app
+          push: true
+          tags: ghcr.io/${{ github.repository }}/app:latest,ghcr.io/${{ github.repository }}/app:${{ github.sha }}
+
+      - name: Build and push media image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.media
+          push: true
+          tags: ghcr.io/${{ github.repository }}/media:latest,ghcr.io/${{ github.repository }}/media:${{ github.sha }}
