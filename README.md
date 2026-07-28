@@ -6,7 +6,8 @@ assemble). See [CLAUDE.md](CLAUDE.md) for the full project brief, invariants, an
 
 ## Status
 
-**M0** — repo skeleton, Compose, Alembic, CI.
+**M0 done** — repo skeleton, Compose, Alembic, CI. `docker compose up` builds; `GET /health`
+returns 200; CI (ruff/mypy/pytest) is green on `main`.
 
 ## Local development
 
@@ -15,6 +16,9 @@ cp .env.example .env   # fill in ANTHROPIC_API_KEY / GEMINI_API_KEY when needed
 docker compose up --build
 curl localhost:8000/health
 ```
+
+Note: `docker-compose.yml` maps Postgres to host port **5433** (not 5432), since a native
+Postgres install may already be bound to 5432 on the host.
 
 Python dev environment:
 
