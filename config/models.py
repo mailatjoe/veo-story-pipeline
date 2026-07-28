@@ -14,3 +14,11 @@ def load_model_catalog() -> dict[str, Any]:
 
 def default_anthropic_model() -> str:
     return str(load_model_catalog()["anthropic"]["default_model"])
+
+
+def default_gemini_model() -> str:
+    return str(load_model_catalog()["gemini"]["default_model"])
+
+
+def default_openai_model() -> str:
+    return str(load_model_catalog()["openai"]["default_model"])

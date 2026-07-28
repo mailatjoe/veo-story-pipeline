@@ -14,10 +14,15 @@ def resolve_model(provider: Provider, model: str | None) -> str:
         from config.models import default_anthropic_model
 
         return default_anthropic_model()
-    raise ValueError(
-        f"--model is required for provider={provider!r}: its catalog is fetched live "
-        "(no hardcoded default per CLAUDE.md §4.8)"
-    )
+    if provider == "gemini":
+        from config.models import default_gemini_model
+
+        return default_gemini_model()
+    if provider == "openai":
+        from config.models import default_openai_model
+
+        return default_openai_model()
+    raise ValueError(f"unknown provider: {provider!r}")
 
 
 def build_client(
