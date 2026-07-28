@@ -10,14 +10,20 @@ A single-user platform that turns a one-line brief into a finished multi-scene v
 
 Pipeline:
 
-1. **Story** — Claude generates a short narrative from a user brief.
-2. **Scene breakdown** — Claude decomposes it into a structured shot list.
+1. **Story** — an LLM generates a short narrative from a user brief.
+2. **Scene breakdown** — an LLM decomposes it into a structured shot list.
 3. **Character sheets** — Gemini 3 Pro Image ("Nano Banana Pro") generates 4–6 reference images per character.
 4. **Keyframes** — one conditioned still per shot, using the character refs.
 5. **Render** — Veo image-to-video, one clip per shot, ~8–10s each.
 6. **Assemble** — ffmpeg concatenates clips into the final video.
 
 Two human approval gates sit between these steps (see §4).
+
+**Text model choice.** Steps 1–2 (story, scene breakdown) run on a user-selectable text model,
+chosen per run from three providers — Anthropic (Haiku / Sonnet / Opus / Fable), OpenAI (all
+current models), Google Gemini (all current text models). See §4.8. Steps 3–5 are not
+provider-selectable: character sheets/keyframes always use Gemini 3 Pro Image, video always
+uses Veo (§5).
 
 **Important:** Google Flow has no official API. All Google generation goes through the **Gemini Developer API** (API-key auth). Do not use Vertex AI, GCS URIs, or Application Default Credentials in this build — reference images are passed as bytes.
 
@@ -37,7 +43,7 @@ Two human approval gates sit between these steps (see §4).
 
 ## 3. Scope
 
-**In scope (v1):** single user, local Docker Compose, Postgres, minimal web UI, GitHub repo with CI.
+**In scope (v1):** single user, local Docker Compose, Postgres, minimal web UI, GitHub repo with CI, user-selectable text-generation provider/model (Anthropic/OpenAI/Gemini, §4.8).
 
 **Explicitly out of scope:** multi-tenancy, authentication beyond a static token, billing, user-generated prompt moderation, generated audio/music, cloud deployment, Terraform, Kubernetes, parallel render fan-out.
 
@@ -94,7 +100,14 @@ Define Python `Protocol`s in `src/ports/` for exactly:
 - `Queue` — Postgres-backed impl now; SQS/Pub-Sub later
 - `Secrets` — `.env` impl now; Secret Manager later
 
-Everything else stays concrete. Do not abstract the Google or Anthropic SDKs. Do not add cloud SDK dependencies in v1.
+Everything else stays concrete. Do not add cloud SDK dependencies in v1.
+
+**Deliberate exception:** the text-generation step (story, scene breakdown) gets one additional
+thin interface — `LLMClient` in `src/pipeline/clients/llm.py` — so the user can pick Anthropic,
+OpenAI, or Gemini per run (§4.8). This is a product requirement, not speculative portability:
+it is scoped to exactly the text-generation call, not a general wrapper over every SDK. Image
+generation (Gemini 3 Pro Image) and video (Veo) are still called directly and are not
+provider-selectable.
 
 ### 4.6 Portable persistence
 
@@ -104,6 +117,29 @@ Plain SQLAlchemy + Alembic. No cloud-specific Postgres extensions. The schema mu
 
 Every paid node writes a cost row. Each run carries a budget cap enforced **inside the render node**, not in the UI. Exceeding it halts the run.
 
+### 4.8 Text-model selection
+
+The story and scene-breakdown nodes call a single `LLMClient` Protocol
+(`src/pipeline/clients/llm.py`) with one concrete adapter per provider:
+
+- `claude.py` — Anthropic SDK. Curated list: Haiku, Sonnet, Opus, Fable.
+- `openai_text.py` — OpenAI SDK. Catalog fetched live via `GET /v1/models` at request time.
+- `gemini_text.py` — `google-genai` SDK. Catalog fetched live via `client.models.list()`.
+
+Rules:
+
+- **Never hardcode a model ID for OpenAI or Gemini.** Their catalogs change often; list them
+  live and let the caller (CLI flag now, HTTP field in M4+, UI dropdown in M5) pick one.
+  Anthropic's curated four-name list in `config/models.yaml` is the one static exception,
+  since "Fable" isn't discoverable through a generic list-models call.
+- Provider + model id are stored per run (`runs.text_provider`, `runs.text_model`, §7) so a
+  resumed run keeps using what it started with.
+- Default (if the caller specifies nothing) is Claude Sonnet.
+- This selection never touches image/video generation — those stay hardcoded to Gemini 3 Pro
+  Image and Veo per §5, no provider switch there.
+- M1–M4 expose this as a CLI flag / API field; the dropdown UI itself is M5 work (§8) — do not
+  build the picker widget before M5, only the client + storage it depends on.
+
 ---
 
 ## 5. Stack
@@ -112,7 +148,7 @@ Every paid node writes a cost row. Each run carries a budget cap enforced **insi
 |---|---|
 | Language | Python 3.12 |
 | Orchestration | LangGraph + `langgraph-checkpoint-postgres` |
-| Story / scenes | Anthropic SDK (Claude) |
+| Story / scenes | user-selectable — `anthropic`, `openai`, and `google-genai` SDKs (§4.8) |
 | Images | `google-genai` SDK — Gemini 3 Pro Image |
 | Video | `google-genai` SDK — Veo (image-to-video) |
 | API | FastAPI |
@@ -136,7 +172,7 @@ veo-story-pipeline/
 ├── Dockerfile.app                # api + worker (shared image)
 ├── Dockerfile.media              # ffmpeg-heavy image
 ├── pyproject.toml
-├── .env.example                  # ANTHROPIC_API_KEY, GEMINI_API_KEY, DATABASE_URL, APP_TOKEN
+├── .env.example                  # ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, DATABASE_URL, APP_TOKEN
 ├── .gitignore                    # data/, .env, *.mp4, *.png
 │
 ├── .github/workflows/
@@ -164,7 +200,10 @@ veo-story-pipeline/
 │   │   │   ├── assemble.py
 │   │   │   └── gates.py
 │   │   ├── clients/
+│   │   │   ├── llm.py            # LLMClient Protocol (§4.8)
 │   │   │   ├── claude.py
+│   │   │   ├── openai_text.py
+│   │   │   ├── gemini_text.py
 │   │   │   ├── gemini_image.py
 │   │   │   └── veo.py            # LRO submit / poll
 │   │   ├── media/
@@ -241,7 +280,7 @@ All tables carry `owner_id` (defaulted to the single user) and `created_at`.
 
 | Table | Key columns |
 |---|---|
-| `runs` | id, brief, status, budget_cap_usd, cost_total_usd |
+| `runs` | id, brief, status, text_provider, text_model, budget_cap_usd, cost_total_usd |
 | `characters` | run_id, name, canonical_description, ref_uris[] |
 | `scenes` | run_id, seq, shot_prompt, continuity_note, keyframe_uri, status |
 | `shots` | scene_id, idempotency_key, veo_operation_id, clip_uri, duration_s, cost_usd, attempt, status |
@@ -259,11 +298,11 @@ Complete in order. Each has an explicit exit test.
 | # | Goal | Done when |
 |---|---|---|
 | **M0** | Repo skeleton, Compose, Alembic, CI | `docker compose up` runs; `GET /health` returns 200; CI passes on a PR |
-| **M1** | Story + scene breakdown → Postgres | `scripts/run_cli.py "a brief"` persists a structured shot list; no images generated |
+| **M1** | Story + scene breakdown → Postgres | `scripts/run_cli.py "a brief" [--provider anthropic\|openai\|gemini] [--model ...]` persists a structured shot list via the selected `LLMClient` adapter; no images generated |
 | **M2** | Character sheets + keyframes | Refs and keyframes on disk; re-running the same run hits the idempotency cache and spends nothing |
 | **M3** | Veo submit / poll / chain / assemble | One 3-shot video produced end-to-end from CLI, with visible continuity across cuts |
 | **M4** | API + worker split | Run triggered via HTTP; gates resume via POST; graph survives a worker restart |
-| **M5** | Web UI | Submit → approve plan → approve keyframes → watch status → download |
+| **M5** | Web UI | Submit (incl. provider/model dropdown, §4.8) → approve plan → approve keyframes → watch status → download |
 | **M6** | Cost ledger + budget cap | Per-run spend visible; exceeding the cap halts mid-run |
 
 ---
@@ -271,7 +310,7 @@ Complete in order. Each has an explicit exit test.
 ## 9. Conventions
 
 - **Migrations:** every schema change is an Alembic revision. Never edit a database by hand.
-- **Config:** all settings via environment variables through `config/settings.py`. No hardcoded model IDs or paths.
+- **Config:** all settings via environment variables through `config/settings.py`. No hardcoded model IDs or paths, except Anthropic's curated four-name list (§4.8), which lives in `config/models.yaml`.
 - **Prompts:** live in `src/pipeline/prompts/*.md`, loaded at runtime. Never inline a prompt in Python.
 - **Structured output:** scene breakdown returns validated JSON (Pydantic), not prose. Everything downstream keys off it.
 - **Logging:** structured, always tagged with `run_id` and `shot_id`.
@@ -283,6 +322,7 @@ Complete in order. Each has an explicit exit test.
 ## 10. Confirm before starting
 
 1. Veo and Gemini 3 Pro Image quota is available and enabled for the API key, in region.
+   `OPENAI_API_KEY` is only required if/when the OpenAI text-model option (§4.8) is actually used.
 2. Repo visibility decided (public vs private) — affects how prompt assets are handled.
 3. ffmpeg available locally (or accept that all media ops run in `Dockerfile.media`).
 4. Disk headroom: generated video accumulates fast; `scripts/prune.py` matters earlier than it seems.

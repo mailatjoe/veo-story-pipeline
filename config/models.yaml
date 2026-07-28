@@ -1,7 +1,18 @@
 # Model ids and per-unit costs. No hardcoded model IDs in Python — read from here.
-claude:
-  story_model: claude-sonnet-5
-  scene_model: claude-sonnet-5
+#
+# Text generation (story + scene breakdown, §4.8 of CLAUDE.md) is user-selectable per run:
+#   - anthropic: curated list below (Anthropic has no public list-models catalog worth
+#     surfacing; "Fable" in particular isn't discoverable that way).
+#   - openai / gemini: NOT listed here — their catalogs are fetched live via each SDK's
+#     list-models call (OpenAI `GET /v1/models`, Gemini `client.models.list()`), since those
+#     catalogs change often and a static list here would go stale.
+anthropic:
+  default_model: claude-sonnet-5
+  models:
+    - claude-haiku-4-5-20251001
+    - claude-sonnet-5
+    - claude-opus-5
+    - claude-fable-5
 
 gemini_image:
   model: gemini-3-pro-image
