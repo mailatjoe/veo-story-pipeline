@@ -1,11 +1,24 @@
 # Model ids and per-unit costs. No hardcoded model IDs in Python — read from here.
 #
-# Text generation (story + scene breakdown, §4.8 of CLAUDE.md) is user-selectable per run:
-#   - anthropic: curated list below (Anthropic has no public list-models catalog worth
-#     surfacing; "Fable" in particular isn't discoverable that way).
-#   - openai / gemini: NOT listed here — their catalogs are fetched live via each SDK's
-#     list-models call (OpenAI `GET /v1/models`, Gemini `client.models.list()`), since those
-#     catalogs change often and a static list here would go stale.
+# Text generation (story + scene breakdown, §4.8 of CLAUDE.md) is user-selectable per run.
+# OpenAI is the default provider (working, live-verified). Gemini's project has no Cloud
+# Billing linked, which forces a hard 0-quota on every model including Flash/free-tier ones;
+# Anthropic's key(s) have insufficient credit balance. Both remain selectable alternatives once
+# billing/credits are sorted on those accounts. Only a *default_model* is pinned per provider
+# below, for zero-flag CLI/UI use — the full dropdown catalog for openai/gemini is still fetched
+# live via each SDK's list-models call (OpenAI `GET /v1/models`, Gemini `client.models.list()`),
+# never hardcoded, since those catalogs change often. Anthropic's `models` list is the one
+# static exception (no public list-models catalog worth surfacing; "Fable" isn't discoverable
+# that way).
+openai:
+  # gpt-5-nano: cheapest current tier, live-verified working (M1 test run).
+  default_model: gpt-5-nano
+
+gemini:
+  # gemini-3.5-flash: current-gen, stable (non-preview), intended to be free-tier eligible —
+  # blocked on this project until Cloud Billing is linked (see note above).
+  default_model: gemini-3.5-flash
+
 anthropic:
   default_model: claude-sonnet-5
   models:

@@ -20,8 +20,8 @@ Pipeline:
 Two human approval gates sit between these steps (see §4).
 
 **Text model choice.** Steps 1–2 (story, scene breakdown) run on a user-selectable text model,
-chosen per run from three providers — Anthropic (Haiku / Sonnet / Opus / Fable), OpenAI (all
-current models), Google Gemini (all current text models). See §4.8. Steps 3–5 are not
+chosen per run from three providers — OpenAI (default; all current models), Google Gemini (all
+current text models), Anthropic (Haiku / Sonnet / Opus / Fable). See §4.8. Steps 3–5 are not
 provider-selectable: character sheets/keyframes always use Gemini 3 Pro Image, video always
 uses Veo (§5).
 
@@ -43,7 +43,7 @@ uses Veo (§5).
 
 ## 3. Scope
 
-**In scope (v1):** single user, local Docker Compose, Postgres, minimal web UI, GitHub repo with CI, user-selectable text-generation provider/model (Anthropic/OpenAI/Gemini, §4.8).
+**In scope (v1):** single user, local Docker Compose, Postgres, minimal web UI, GitHub repo with CI, user-selectable text-generation provider/model (OpenAI default, Gemini/Anthropic alternatives, §4.8).
 
 **Explicitly out of scope:** multi-tenancy, authentication beyond a static token, billing, user-generated prompt moderation, generated audio/music, cloud deployment, Terraform, Kubernetes, parallel render fan-out.
 
@@ -122,19 +122,27 @@ Every paid node writes a cost row. Each run carries a budget cap enforced **insi
 The story and scene-breakdown nodes call a single `LLMClient` Protocol
 (`src/pipeline/clients/llm.py`) with one concrete adapter per provider:
 
-- `claude.py` — Anthropic SDK. Curated list: Haiku, Sonnet, Opus, Fable.
 - `openai_text.py` — OpenAI SDK. Catalog fetched live via `GET /v1/models` at request time.
 - `gemini_text.py` — `google-genai` SDK. Catalog fetched live via `client.models.list()`.
+- `claude.py` — Anthropic SDK. Curated list: Haiku, Sonnet, Opus, Fable.
 
 Rules:
 
-- **Never hardcode a model ID for OpenAI or Gemini.** Their catalogs change often; list them
-  live and let the caller (CLI flag now, HTTP field in M4+, UI dropdown in M5) pick one.
+- **Never hardcode a model catalog for OpenAI or Gemini.** Their catalogs change often; list
+  them live and let the caller (CLI flag now, HTTP field in M4+, UI dropdown in M5) pick one.
   Anthropic's curated four-name list in `config/models.yaml` is the one static exception,
-  since "Fable" isn't discoverable through a generic list-models call.
+  since "Fable" isn't discoverable through a generic list-models call. OpenAI and Gemini each
+  also get a single pinned `default_model` in `config/models.yaml` purely so the zero-flag
+  case works — that one id, not the whole catalog, is the exception.
 - Provider + model id are stored per run (`runs.text_provider`, `runs.text_model`, §7) so a
   resumed run keeps using what it started with.
-- Default (if the caller specifies nothing) is Claude Sonnet.
+- **Default provider is OpenAI** (if the caller specifies nothing) — the one with a working,
+  live-verified key as of M1. Gemini is intended to be the no-extra-billing default long-term
+  (same Gemini Developer API key already required for images/Veo) but is currently blocked:
+  its project has no Cloud Billing linked, which forces a hard 0-quota on every model, Flash
+  included. Anthropic is blocked on insufficient account credit. Both stay selectable — CLI
+  flag now, dropdown in M5 — and either can become the default again once unblocked; this is
+  an operational default, not an architectural one.
 - This selection never touches image/video generation — those stay hardcoded to Gemini 3 Pro
   Image and Veo per §5, no provider switch there.
 - M1–M4 expose this as a CLI flag / API field; the dropdown UI itself is M5 work (§8) — do not
@@ -148,7 +156,7 @@ Rules:
 |---|---|
 | Language | Python 3.12 |
 | Orchestration | LangGraph + `langgraph-checkpoint-postgres` |
-| Story / scenes | user-selectable — `anthropic`, `openai`, and `google-genai` SDKs (§4.8) |
+| Story / scenes | user-selectable — `openai` (default), `google-genai`, and `anthropic` SDKs (§4.8) |
 | Images | `google-genai` SDK — Gemini 3 Pro Image |
 | Video | `google-genai` SDK — Veo (image-to-video) |
 | API | FastAPI |
@@ -298,7 +306,7 @@ Complete in order. Each has an explicit exit test.
 | # | Goal | Done when |
 |---|---|---|
 | **M0** | Repo skeleton, Compose, Alembic, CI | `docker compose up` runs; `GET /health` returns 200; CI passes on a PR |
-| **M1** | Story + scene breakdown → Postgres | `scripts/run_cli.py "a brief" [--provider anthropic\|openai\|gemini] [--model ...]` persists a structured shot list via the selected `LLMClient` adapter; no images generated |
+| **M1** | Story + scene breakdown → Postgres | `scripts/run_cli.py "a brief" [--provider openai\|gemini\|anthropic] [--model ...]` (default provider: openai) persists a structured shot list via the selected `LLMClient` adapter; no images generated |
 | **M2** | Character sheets + keyframes | Refs and keyframes on disk; re-running the same run hits the idempotency cache and spends nothing |
 | **M3** | Veo submit / poll / chain / assemble | One 3-shot video produced end-to-end from CLI, with visible continuity across cuts |
 | **M4** | API + worker split | Run triggered via HTTP; gates resume via POST; graph survives a worker restart |

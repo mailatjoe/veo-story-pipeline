@@ -36,7 +36,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Generate a story + scene breakdown for a brief.")
     parser.add_argument("brief")
     parser.add_argument(
-        "--provider", default="anthropic", choices=["anthropic", "openai", "gemini"]
+        "--provider", default="openai", choices=["openai", "gemini", "anthropic"]
     )
     parser.add_argument("--model", default=None)
     parser.add_argument("--budget-cap-usd", type=float, default=0.0)
