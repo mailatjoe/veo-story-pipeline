@@ -22,3 +22,7 @@ def default_gemini_model() -> str:
 
 def default_openai_model() -> str:
     return str(load_model_catalog()["openai"]["default_model"])
+
+
+def gemini_image_model() -> str:
+    return str(load_model_catalog()["gemini_image"]["model"])
