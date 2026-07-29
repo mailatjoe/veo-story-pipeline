@@ -5,13 +5,17 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from config.settings import settings
-from src.store.models import Run, Scene
+from src.store.models import Character, Run, Scene
 
 engine = create_engine(settings.database_url)
 SessionLocal = sessionmaker(bind=engine)
 
 
-def create_run(
+def get_run(session: Session, run_id: uuid.UUID) -> Run | None:
+    return session.get(Run, run_id)
+
+
+def ensure_run(
     session: Session,
     run_id: uuid.UUID,
     brief: str,
@@ -19,6 +23,9 @@ def create_run(
     model: str,
     budget_cap_usd: float = 0.0,
 ) -> Run:
+    run = get_run(session, run_id)
+    if run is not None:
+        return run
     run = Run(
         id=run_id,
         brief=brief,
@@ -32,7 +39,19 @@ def create_run(
     return run
 
 
-def save_scene_plan(session: Session, run_id: uuid.UUID, plan: dict[str, Any]) -> None:
+def get_scenes(session: Session, run_id: uuid.UUID) -> list[Scene]:
+    return (
+        session.query(Scene)
+        .filter(Scene.run_id == run_id)
+        .order_by(Scene.seq)
+        .all()
+    )
+
+
+def ensure_scenes(session: Session, run_id: uuid.UUID, plan: dict[str, Any]) -> list[Scene]:
+    existing = get_scenes(session, run_id)
+    if existing:
+        return existing
     for shot in plan["shots"]:
         session.add(
             Scene(
@@ -43,6 +62,40 @@ def save_scene_plan(session: Session, run_id: uuid.UUID, plan: dict[str, Any]) -
             )
         )
     session.commit()
+    return get_scenes(session, run_id)
+
+
+def set_keyframe_uri(session: Session, scene_id: uuid.UUID, uri: str) -> None:
+    session.query(Scene).filter(Scene.id == scene_id).update(
+        {"keyframe_uri": uri, "status": "keyframed"}
+    )
+    session.commit()
+
+
+def get_character(session: Session, run_id: uuid.UUID, name: str) -> Character | None:
+    return (
+        session.query(Character)
+        .filter(Character.run_id == run_id, Character.name == name)
+        .one_or_none()
+    )
+
+
+def save_character(
+    session: Session,
+    run_id: uuid.UUID,
+    name: str,
+    canonical_description: str,
+    ref_uris: list[str],
+) -> Character:
+    character = Character(
+        run_id=run_id,
+        name=name,
+        canonical_description=canonical_description,
+        ref_uris=ref_uris,
+    )
+    session.add(character)
+    session.commit()
+    return character
 
 
 def update_run_status(session: Session, run_id: uuid.UUID, status: str) -> None:

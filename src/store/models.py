@@ -1,7 +1,7 @@
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import ForeignKey, String
+from sqlalchemy import JSON, ForeignKey, String
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -24,6 +24,18 @@ class Run(Base):
     text_model: Mapped[str]
     budget_cap_usd: Mapped[float] = mapped_column(default=0.0)
     cost_total_usd: Mapped[float] = mapped_column(default=0.0)
+    created_at: Mapped[datetime] = mapped_column(default=_now)
+
+
+class Character(Base):
+    __tablename__ = "characters"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    owner_id: Mapped[str] = mapped_column(String, default="single-user")
+    run_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("runs.id"))
+    name: Mapped[str]
+    canonical_description: Mapped[str] = mapped_column(default="")
+    ref_uris: Mapped[list[str]] = mapped_column(JSON, default=list)
     created_at: Mapped[datetime] = mapped_column(default=_now)
 
 
